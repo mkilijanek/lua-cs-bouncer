@@ -173,15 +173,30 @@ ffi.cdef[[
 int inet_pton(int af, const char *src, void *dst);
 ]]
 
+-- LuaJIT reports several systems as BSD, but their AF_INET6 values differ.
+-- Probe once with a known IPv6 literal instead of guessing from ffi.os.
+local function detect_af_inet6()
+    local addr = ffi.new("union ip6_address")
+    for _, family in ipairs({10, 28, 30, 24, 23, 26}) do
+        if ffi.C.inet_pton(family, "::1", addr) == 1 then
+            return family
+        end
+    end
+end
+
+local AF_INET6 = detect_af_inet6()
+
 --- Parse a string to an IPv6 address
 --- @param ip address in string format
 --- @return address in ip6_address format or nil if invalid address
 function parseIP6Address(ip)
     ip = tostring(ip)
-    local LINUX_AF_INET6 = 10 --preprocessor constant of Linux
+    if not AF_INET6 or ip:find("\0", 1, true) then
+        return nil
+    end
     local tmp_addr = ffi.new("union ip6_address")
-    local res = ffi.C.inet_pton(LINUX_AF_INET6, ip, tmp_addr)
-    if res == 0 then
+    local res = ffi.C.inet_pton(AF_INET6, ip, tmp_addr)
+    if res ~= 1 then
         return nil
     end
 
