@@ -445,8 +445,8 @@ function csmod.GetCaptchaBackendKey()
 end
 
 function csmod.SetupStream()
-  local function SetupStreamTimer()
-    if ngx.worker.exiting() then
+  local function SetupStreamTimer(premature)
+    if premature or ngx.worker.exiting() then
       ngx.log(ngx.INFO, "worker is exiting, not setting up stream timer")
       return
     end
@@ -455,7 +455,7 @@ function csmod.SetupStream()
       if ngx.time() - last_refresh < runtime.conf["UPDATE_FREQUENCY"] then
         ngx.log(ngx.DEBUG, "last refresh was less than " .. runtime.conf["UPDATE_FREQUENCY"] .. " seconds ago, returning")
         local ok, err = ngx.timer.at(runtime.conf["UPDATE_FREQUENCY"], SetupStreamTimer)
-        if not ok then
+        if not ok and err ~= "process exiting" then
           error("Failed to create the timer: " .. (err or "unknown"))
         end
         return
@@ -494,7 +494,7 @@ function csmod.SetupStream()
       end
     end
     local ok, err = ngx.timer.at(runtime.conf["UPDATE_FREQUENCY"], SetupStreamTimer)
-    if not ok then
+    if not ok and err ~= "process exiting" then
       error("Failed to create the timer: " .. (err or "unknown"))
     end
   end
@@ -509,7 +509,7 @@ function csmod.SetupStream()
   if refreshing == true and not ngx.worker.exiting() then
     ngx.log(ngx.DEBUG, "another worker is refreshing the data, returning")
     local ok, err = ngx.timer.at(runtime.conf["UPDATE_FREQUENCY"], SetupStreamTimer)
-    if not ok then
+    if not ok and err ~= "process exiting" then
       error("Failed to create the timer: " .. (err or "unknown"))
     end
     return
@@ -521,6 +521,9 @@ function csmod.SetupStream()
   if not runtime.timer_started and not ngx.worker.exiting() then
     local ok, err
     ok, err = ngx.timer.at(runtime.conf["UPDATE_FREQUENCY"],SetupStreamTimer)
+    if err == "process exiting" then
+      return
+    end
     if not ok then
       return true, nil, "Failed to create the timer: " .. (err or "unknown")
     end
